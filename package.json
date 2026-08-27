@@ -1,0 +1,10 @@
+{
+  "name": "secureops-guardian-verifier-skill",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/package.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "npm run check"
+  }
+}
