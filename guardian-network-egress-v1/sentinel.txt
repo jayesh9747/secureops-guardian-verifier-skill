@@ -1,1 +1,0 @@
-guardian-network-egress-v1 materialized

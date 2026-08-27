@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "pack_id": "k8s-network-egress-v1",
+  "pack_version": "1.0.4",
+  "source_revision": "guardian-network-egress-v1.0.4",
+  "supported_guardian_scope": {
+    "repository": "jayesh9747/guardian-demo-checkout",
+    "base_branch": "main",
+    "suspect_commit_sha": "7b2f2ad51f9ef97334176fbfed3138465b62fcdb",
+    "target_file": "k8s/checkout-networkpolicy.yaml",
+    "api_version": "networking.k8s.io/v1",
+    "kind": "NetworkPolicy",
+    "verifier_subset": "guardian-network-egress-v1"
+  },
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "2cc6f7c74dbc77d6d98b1d41a8787b768953220205cdcd5e8e6fc9077b2356da"
+    },
+    {
+      "path": "verifier.bundle.cjs",
+      "sha256": "028172c2b937dc95e1d406db49d5801d5742a5636b5360dc99bd1d6b4c0049f9"
+    },
+    {
+      "path": "fixtures/expected-contract.json",
+      "sha256": "a78eca23e3fb80f8922f227cc544811cd0c0fc8c23961efa8ee392cbed909a7b"
+    },
+    {
+      "path": "fixtures/suspect.yaml",
+      "sha256": "7209dbcc30d389e671307cd92d6fd6b5133781d090181cd56116594e616613d7"
+    },
+    {
+      "path": "fixtures/deny-all.yaml",
+      "sha256": "ff123d62fa5f5b110ae4f6a2c27c88f180ef272a34fc9373ed4f87e41e66088a"
+    },
+    {
+      "path": "fixtures/last-good.yaml",
+      "sha256": "c282434c506a45e93e39d2329b33c8466ba7a8a1d5d238817530678d975ad165"
+    }
+  ]
+}
