@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+import { verifierSkillSpec } from './spec.mjs';
+
 const productRootArgument = process.argv[2];
 if (productRootArgument === undefined) {
   throw new Error('Usage: npm run build -- <secureops-guardian-product-root>');
@@ -11,14 +13,6 @@ if (productRootArgument === undefined) {
 const repositoryRoot = resolve(import.meta.dirname, '..');
 const skillRoot = resolve(repositoryRoot, 'guardian-network-egress-v1');
 const productRoot = resolve(productRootArgument);
-const files = [
-  'SKILL.md',
-  'verifier.bundle.cjs',
-  'fixtures/expected-contract.json',
-  'fixtures/suspect.yaml',
-  'fixtures/deny-all.yaml',
-  'fixtures/last-good.yaml',
-];
 
 execFileSync('pnpm', ['bundle:verifier'], { cwd: productRoot, stdio: 'inherit' });
 
@@ -35,21 +29,9 @@ for (const name of ['expected-contract.json', 'suspect.yaml', 'deny-all.yaml', '
 }
 
 const manifest = {
-  schema_version: 1,
-  pack_id: 'k8s-network-egress-v1',
-  pack_version: '1.0.0',
-  source_revision: 'guardian-network-egress-v1.0.0',
-  supported_guardian_scope: {
-    repository: 'jayesh9747/guardian-demo-checkout',
-    base_branch: 'main',
-    suspect_commit_sha: '7b2f2ad51f9ef97334176fbfed3138465b62fcdb',
-    target_file: 'k8s/checkout-networkpolicy.yaml',
-    api_version: 'networking.k8s.io/v1',
-    kind: 'NetworkPolicy',
-    verifier_subset: 'guardian-network-egress-v1',
-  },
+  ...verifierSkillSpec,
   files: await Promise.all(
-    files.map(async (path) => ({
+    verifierSkillSpec.files.map(async (path) => ({
       path,
       sha256: createHash('sha256').update(await readFile(resolve(skillRoot, path))).digest('hex'),
     })),
