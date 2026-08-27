@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "pack_id": "k8s-network-egress-v1",
-  "pack_version": "1.0.1",
-  "source_revision": "guardian-network-egress-v1.0.1",
+  "pack_version": "1.0.2",
+  "source_revision": "guardian-network-egress-v1.0.2",
   "supported_guardian_scope": {
     "repository": "jayesh9747/guardian-demo-checkout",
     "base_branch": "main",
@@ -19,7 +19,7 @@
     },
     {
       "path": "verifier.bundle.cjs",
-      "sha256": "aa9cc443274965316a2855d8ddb16cf0e8e06a558025a00ae5eda6b832f10ea9"
+      "sha256": "3b2b3be63ea60cc98106854858c3725edd2a0efc604e9389a9328b5299c6bee1"
     },
     {
       "path": "fixtures/expected-contract.json",

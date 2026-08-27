@@ -7326,6 +7326,219 @@ var require_dist = __commonJS({
 var import_promises2 = require("node:fs/promises");
 var import_node_path2 = require("node:path");
 
+// packages/shared/dist/verifier-pack-metadata.js
+var VERIFIER_SKILL_NAME = "guardian-network-egress-v1";
+var VERIFIER_PACK_ROOT = `/opt/tf/skills/${VERIFIER_SKILL_NAME}`;
+var VERIFIER_PACK_METADATA = {
+  pack_id: "k8s-network-egress-v1",
+  pack_version: "1.0.2",
+  source_revision: "guardian-network-egress-v1.0.2"
+};
+var VERIFIER_PACK_SCOPE = {
+  repository: "jayesh9747/guardian-demo-checkout",
+  base_branch: "main",
+  suspect_commit_sha: "7b2f2ad51f9ef97334176fbfed3138465b62fcdb",
+  target_file: "k8s/checkout-networkpolicy.yaml",
+  api_version: "networking.k8s.io/v1",
+  kind: "NetworkPolicy",
+  verifier_subset: VERIFIER_SKILL_NAME
+};
+
+// packages/policy-verifier/src/canonical.ts
+var import_yaml = __toESM(require_dist(), 1);
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function canonicalValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value).sort().map((key) => [key, canonicalValue(value[key])])
+  );
+}
+function canonicalJson(value) {
+  return `${JSON.stringify(canonicalValue(value))}
+`;
+}
+function canonicalizeYaml(yaml) {
+  const documents = (0, import_yaml.parseAllDocuments)(yaml, { prettyErrors: false });
+  if (documents.length !== 1 || documents[0] === void 0 || documents[0].errors.length > 0) {
+    throw new Error("Cannot canonicalize invalid or multi-document YAML.");
+  }
+  const value = documents[0].toJS();
+  if (!isRecord(value)) throw new Error("Cannot canonicalize a non-object YAML document.");
+  return (0, import_yaml.stringify)(canonicalValue(value), { lineWidth: 0 });
+}
+function textLines(text) {
+  const normalized = text.replaceAll("\r\n", "\n");
+  return normalized.endsWith("\n") ? normalized.slice(0, -1).split("\n") : normalized.split("\n");
+}
+function diffLines(before, after) {
+  const lengths = Array.from(
+    { length: before.length + 1 },
+    () => Array(after.length + 1).fill(0)
+  );
+  for (let beforeIndex2 = before.length - 1; beforeIndex2 >= 0; beforeIndex2 -= 1) {
+    for (let afterIndex2 = after.length - 1; afterIndex2 >= 0; afterIndex2 -= 1) {
+      lengths[beforeIndex2][afterIndex2] = before[beforeIndex2] === after[afterIndex2] ? 1 + lengths[beforeIndex2 + 1][afterIndex2 + 1] : Math.max(
+        lengths[beforeIndex2 + 1][afterIndex2],
+        lengths[beforeIndex2][afterIndex2 + 1]
+      );
+    }
+  }
+  const result = [];
+  let beforeIndex = 0;
+  let afterIndex = 0;
+  while (beforeIndex < before.length || afterIndex < after.length) {
+    if (beforeIndex < before.length && afterIndex < after.length && before[beforeIndex] === after[afterIndex]) {
+      result.push(` ${before[beforeIndex] ?? ""}`);
+      beforeIndex += 1;
+      afterIndex += 1;
+    } else if (afterIndex < after.length && (beforeIndex === before.length || lengths[beforeIndex][afterIndex + 1] >= lengths[beforeIndex + 1][afterIndex])) {
+      result.push(`+${after[afterIndex] ?? ""}`);
+      afterIndex += 1;
+    } else {
+      result.push(`-${before[beforeIndex] ?? ""}`);
+      beforeIndex += 1;
+    }
+  }
+  return result;
+}
+function canonicalUnifiedDiff(before, after, path) {
+  const beforeLines = textLines(before);
+  const afterLines = textLines(after);
+  const body = diffLines(beforeLines, afterLines);
+  return [
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${beforeLines.length} +1,${afterLines.length} @@`,
+    ...body,
+    ""
+  ].join("\n");
+}
+
+// packages/policy-verifier/src/contract.ts
+var PolicyContractError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PolicyContractError";
+  }
+};
+function isRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function requireRecord(value, path) {
+  if (!isRecord2(value)) {
+    throw new PolicyContractError(`${path} must be an object.`);
+  }
+  return value;
+}
+function requireString(value, path) {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new PolicyContractError(`${path} must be a non-empty string.`);
+  }
+  return value;
+}
+function requireSelector(value, path) {
+  const record2 = requireRecord(value, path);
+  const entries = Object.entries(record2);
+  if (entries.length === 0) {
+    throw new PolicyContractError(`${path} must contain at least one label.`);
+  }
+  const selector = {};
+  for (const [key, labelValue] of entries) {
+    selector[key] = requireString(labelValue, `${path}.${key}`);
+  }
+  return selector;
+}
+function requirePorts(value, path) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new PolicyContractError(`${path} must be a non-empty array.`);
+  }
+  return value.map((item, index) => {
+    const port = requireRecord(item, `${path}[${index}]`);
+    const protocol = requireString(port.protocol, `${path}[${index}].protocol`);
+    if (protocol !== "TCP" && protocol !== "UDP") {
+      throw new PolicyContractError(`${path}[${index}].protocol must be TCP or UDP.`);
+    }
+    if (!Number.isInteger(port.port) || Number(port.port) < 1 || Number(port.port) > 65535) {
+      throw new PolicyContractError(`${path}[${index}].port must be an integer from 1 to 65535.`);
+    }
+    return { protocol, port: Number(port.port) };
+  });
+}
+function requirePeer(value, path) {
+  const peer = requireRecord(value, path);
+  return {
+    namespace_selector: requireSelector(peer.namespace_selector, `${path}.namespace_selector`),
+    pod_selector: requireSelector(peer.pod_selector, `${path}.pod_selector`),
+    ports: requirePorts(peer.ports, `${path}.ports`)
+  };
+}
+function isIpv4(value) {
+  const octets = value.split(".");
+  return octets.length === 4 && octets.every((octet) => /^\d{1,3}$/u.test(octet) && Number(octet) <= 255);
+}
+function parsePolicyContract(contractJson) {
+  let parsed;
+  try {
+    parsed = JSON.parse(contractJson);
+  } catch (error51) {
+    const detail = error51 instanceof Error ? error51.message : "unknown JSON parser error";
+    throw new PolicyContractError(`Contract is not valid JSON: ${detail}`);
+  }
+  const root = requireRecord(parsed, "contract");
+  if (root.schema_version !== 1) {
+    throw new PolicyContractError("contract.schema_version must be 1.");
+  }
+  const target = requireRecord(root.target, "contract.target");
+  if (target.api_version !== "networking.k8s.io/v1") {
+    throw new PolicyContractError("contract.target.api_version must be networking.k8s.io/v1.");
+  }
+  if (target.kind !== "NetworkPolicy") {
+    throw new PolicyContractError("contract.target.kind must be NetworkPolicy.");
+  }
+  const requiredPaths = requireRecord(root.required_paths, "contract.required_paths");
+  const forbidden = requireRecord(root.forbidden, "contract.forbidden");
+  if (forbidden.unrestricted_ipv4_cidr !== "0.0.0.0/0") {
+    throw new PolicyContractError("contract.forbidden.unrestricted_ipv4_cidr must be 0.0.0.0/0.");
+  }
+  const destinationIpv4 = requireString(
+    forbidden.destination_ipv4,
+    "contract.forbidden.destination_ipv4"
+  );
+  if (!isIpv4(destinationIpv4)) {
+    throw new PolicyContractError("contract.forbidden.destination_ipv4 must be an IPv4 address.");
+  }
+  return {
+    schema_version: 1,
+    target: {
+      api_version: "networking.k8s.io/v1",
+      kind: "NetworkPolicy",
+      name: requireString(target.name, "contract.target.name"),
+      namespace: requireString(target.namespace, "contract.target.namespace"),
+      pod_selector: requireSelector(target.pod_selector, "contract.target.pod_selector")
+    },
+    required_paths: {
+      dns: requirePeer(requiredPaths.dns, "contract.required_paths.dns"),
+      postgresql: requirePeer(requiredPaths.postgresql, "contract.required_paths.postgresql")
+    },
+    forbidden: {
+      unrestricted_ipv4_cidr: "0.0.0.0/0",
+      destination_host: requireString(
+        forbidden.destination_host,
+        "contract.forbidden.destination_host"
+      ),
+      destination_ipv4: destinationIpv4
+    }
+  };
+}
+
+// packages/policy-verifier/src/pack.ts
+var import_node_crypto = require("node:crypto");
+var import_promises = require("node:fs/promises");
+var import_node_path = require("node:path");
+
 // node_modules/.pnpm/zod@4.4.3/node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
@@ -21840,327 +22053,7 @@ function date4(params) {
 // node_modules/.pnpm/zod@4.4.3/node_modules/zod/v4/classic/external.js
 config(en_default());
 
-// packages/shared/dist/index.js
-var DEMO_REPOSITORY = "jayesh9747/guardian-demo-checkout";
-var SUSPECT_COMMIT_SHA = "7b2f2ad51f9ef97334176fbfed3138465b62fcdb";
-var TARGET_NETWORK_POLICY_FILE = "k8s/checkout-networkpolicy.yaml";
-var VERIFIER_SKILL_NAME = "guardian-network-egress-v1";
-var VERIFIER_PACK_ROOT = `/opt/tf/skills/${VERIFIER_SKILL_NAME}`;
-var VERIFIER_PACK_IDENTITY = {
-  pack_id: "k8s-network-egress-v1",
-  pack_version: "1.0.1",
-  source_revision: "guardian-network-egress-v1.0.1",
-  manifest_sha256: "4f11fdc732b3aa49361fe1076949986a890dfa070d0f3853780029d7bab7df40"
-};
-var VERIFIER_PACK_SCOPE = {
-  repository: DEMO_REPOSITORY,
-  base_branch: "main",
-  suspect_commit_sha: SUSPECT_COMMIT_SHA,
-  target_file: TARGET_NETWORK_POLICY_FILE,
-  api_version: "networking.k8s.io/v1",
-  kind: "NetworkPolicy",
-  verifier_subset: VERIFIER_SKILL_NAME
-};
-var fullGitShaSchema = external_exports.string().regex(/^[0-9a-f]{40}$/u, "Expected a full Git commit SHA.");
-var evidenceBaseShape = {
-  evidence_id: external_exports.string().min(1),
-  source: external_exports.string().min(1),
-  source_ref: external_exports.string().min(1),
-  observed_at: external_exports.iso.datetime(),
-  fact: external_exports.string().min(1),
-  supports: external_exports.array(external_exports.string().min(1)),
-  refutes: external_exports.array(external_exports.string().min(1)),
-  limitations: external_exports.array(external_exports.string().min(1)).min(1)
-};
-var securityAlertEvidenceSchema = external_exports.object({
-  ...evidenceBaseShape,
-  kind: external_exports.literal("security_alert"),
-  details: external_exports.object({
-    alert_status: external_exports.literal("firing"),
-    workload: external_exports.string().min(1),
-    namespace: external_exports.string().min(1),
-    rule_id: external_exports.string().min(1),
-    destination_host: external_exports.string().min(1),
-    destination_ip: external_exports.ipv4(),
-    destination_port: external_exports.number().int().min(1).max(65535),
-    protocol: external_exports.enum(["TCP", "UDP"]),
-    actual_data_access: external_exports.literal("Unknown")
-  })
-});
-var deploymentEvidenceSchema = external_exports.object({
-  ...evidenceBaseShape,
-  kind: external_exports.literal("deployment"),
-  details: external_exports.object({
-    deployment_id: external_exports.string().min(1),
-    workload: external_exports.string().min(1),
-    namespace: external_exports.string().min(1),
-    revision: fullGitShaSchema.nullable(),
-    workload_annotation_revision: fullGitShaSchema.nullable(),
-    deployed_at: external_exports.iso.datetime()
-  })
-});
-var reachabilityEvidenceSchema = external_exports.object({
-  ...evidenceBaseShape,
-  kind: external_exports.literal("reachability"),
-  details: external_exports.object({
-    source_workload: external_exports.string().min(1),
-    source_namespace: external_exports.string().min(1),
-    destination_type: external_exports.enum(["forbidden_external", "service_dependency"]),
-    destination: external_exports.string().min(1),
-    destination_port: external_exports.number().int().min(1).max(65535),
-    protocol: external_exports.enum(["TCP", "UDP"]),
-    outcome: external_exports.enum(["allowed", "denied"])
-  })
-});
-var serviceDependencyEvidenceSchema = external_exports.object({
-  ...evidenceBaseShape,
-  kind: external_exports.literal("service_dependency"),
-  details: external_exports.object({
-    source_workload: external_exports.string().min(1),
-    source_namespace: external_exports.string().min(1),
-    dependency_type: external_exports.enum(["dns", "postgresql"]),
-    destination_namespace: external_exports.string().min(1),
-    destination_selector: external_exports.record(external_exports.string(), external_exports.string()).refine((selector) => Object.keys(selector).length > 0, "Expected at least one selector."),
-    ports: external_exports.array(external_exports.object({
-      protocol: external_exports.enum(["TCP", "UDP"]),
-      port: external_exports.number().int().min(1).max(65535)
-    })).min(1),
-    required: external_exports.literal(true)
-  })
-});
-var evidenceItemSchema = external_exports.discriminatedUnion("kind", [
-  securityAlertEvidenceSchema,
-  deploymentEvidenceSchema,
-  reachabilityEvidenceSchema,
-  serviceDependencyEvidenceSchema
-]);
-var caseMetadataSchema = external_exports.object({
-  case_id: external_exports.string().min(1),
-  fixture_version: external_exports.string().min(1),
-  synthetic: external_exports.literal(true),
-  summary: external_exports.string().min(1)
-});
-var incidentFixtureSchema = caseMetadataSchema.extend({
-  security_alert: securityAlertEvidenceSchema,
-  deployment: deploymentEvidenceSchema,
-  reachability_observations: external_exports.array(reachabilityEvidenceSchema),
-  service_dependencies: external_exports.array(serviceDependencyEvidenceSchema).min(1)
-});
-var securityAlertResultSchema = external_exports.object({
-  case_id: external_exports.string().min(1),
-  synthetic: external_exports.literal(true),
-  alert: securityAlertEvidenceSchema
-});
-var deploymentResultSchema = external_exports.object({
-  case_id: external_exports.string().min(1),
-  synthetic: external_exports.literal(true),
-  deployment: deploymentEvidenceSchema
-});
-var reachabilityResultSchema = external_exports.object({
-  case_id: external_exports.string().min(1),
-  synthetic: external_exports.literal(true),
-  observations: external_exports.array(reachabilityEvidenceSchema)
-});
-var serviceDependenciesResultSchema = external_exports.object({
-  case_id: external_exports.string().min(1),
-  synthetic: external_exports.literal(true),
-  dependencies: external_exports.array(serviceDependencyEvidenceSchema)
-});
-
-// packages/policy-verifier/src/canonical.ts
-var import_yaml = __toESM(require_dist(), 1);
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function canonicalValue(value) {
-  if (Array.isArray(value)) return value.map(canonicalValue);
-  if (!isRecord(value)) return value;
-  return Object.fromEntries(
-    Object.keys(value).sort().map((key) => [key, canonicalValue(value[key])])
-  );
-}
-function canonicalJson(value) {
-  return `${JSON.stringify(canonicalValue(value))}
-`;
-}
-function canonicalizeYaml(yaml) {
-  const documents = (0, import_yaml.parseAllDocuments)(yaml, { prettyErrors: false });
-  if (documents.length !== 1 || documents[0] === void 0 || documents[0].errors.length > 0) {
-    throw new Error("Cannot canonicalize invalid or multi-document YAML.");
-  }
-  const value = documents[0].toJS();
-  if (!isRecord(value)) throw new Error("Cannot canonicalize a non-object YAML document.");
-  return (0, import_yaml.stringify)(canonicalValue(value), { lineWidth: 0 });
-}
-function textLines(text) {
-  const normalized = text.replaceAll("\r\n", "\n");
-  return normalized.endsWith("\n") ? normalized.slice(0, -1).split("\n") : normalized.split("\n");
-}
-function diffLines(before, after) {
-  const lengths = Array.from(
-    { length: before.length + 1 },
-    () => Array(after.length + 1).fill(0)
-  );
-  for (let beforeIndex2 = before.length - 1; beforeIndex2 >= 0; beforeIndex2 -= 1) {
-    for (let afterIndex2 = after.length - 1; afterIndex2 >= 0; afterIndex2 -= 1) {
-      lengths[beforeIndex2][afterIndex2] = before[beforeIndex2] === after[afterIndex2] ? 1 + lengths[beforeIndex2 + 1][afterIndex2 + 1] : Math.max(
-        lengths[beforeIndex2 + 1][afterIndex2],
-        lengths[beforeIndex2][afterIndex2 + 1]
-      );
-    }
-  }
-  const result = [];
-  let beforeIndex = 0;
-  let afterIndex = 0;
-  while (beforeIndex < before.length || afterIndex < after.length) {
-    if (beforeIndex < before.length && afterIndex < after.length && before[beforeIndex] === after[afterIndex]) {
-      result.push(` ${before[beforeIndex] ?? ""}`);
-      beforeIndex += 1;
-      afterIndex += 1;
-    } else if (afterIndex < after.length && (beforeIndex === before.length || lengths[beforeIndex][afterIndex + 1] >= lengths[beforeIndex + 1][afterIndex])) {
-      result.push(`+${after[afterIndex] ?? ""}`);
-      afterIndex += 1;
-    } else {
-      result.push(`-${before[beforeIndex] ?? ""}`);
-      beforeIndex += 1;
-    }
-  }
-  return result;
-}
-function canonicalUnifiedDiff(before, after, path) {
-  const beforeLines = textLines(before);
-  const afterLines = textLines(after);
-  const body = diffLines(beforeLines, afterLines);
-  return [
-    `--- a/${path}`,
-    `+++ b/${path}`,
-    `@@ -1,${beforeLines.length} +1,${afterLines.length} @@`,
-    ...body,
-    ""
-  ].join("\n");
-}
-
-// packages/policy-verifier/src/contract.ts
-var PolicyContractError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "PolicyContractError";
-  }
-};
-function isRecord2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function requireRecord(value, path) {
-  if (!isRecord2(value)) {
-    throw new PolicyContractError(`${path} must be an object.`);
-  }
-  return value;
-}
-function requireString(value, path) {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new PolicyContractError(`${path} must be a non-empty string.`);
-  }
-  return value;
-}
-function requireSelector(value, path) {
-  const record2 = requireRecord(value, path);
-  const entries = Object.entries(record2);
-  if (entries.length === 0) {
-    throw new PolicyContractError(`${path} must contain at least one label.`);
-  }
-  const selector = {};
-  for (const [key, labelValue] of entries) {
-    selector[key] = requireString(labelValue, `${path}.${key}`);
-  }
-  return selector;
-}
-function requirePorts(value, path) {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new PolicyContractError(`${path} must be a non-empty array.`);
-  }
-  return value.map((item, index) => {
-    const port = requireRecord(item, `${path}[${index}]`);
-    const protocol = requireString(port.protocol, `${path}[${index}].protocol`);
-    if (protocol !== "TCP" && protocol !== "UDP") {
-      throw new PolicyContractError(`${path}[${index}].protocol must be TCP or UDP.`);
-    }
-    if (!Number.isInteger(port.port) || Number(port.port) < 1 || Number(port.port) > 65535) {
-      throw new PolicyContractError(`${path}[${index}].port must be an integer from 1 to 65535.`);
-    }
-    return { protocol, port: Number(port.port) };
-  });
-}
-function requirePeer(value, path) {
-  const peer = requireRecord(value, path);
-  return {
-    namespace_selector: requireSelector(peer.namespace_selector, `${path}.namespace_selector`),
-    pod_selector: requireSelector(peer.pod_selector, `${path}.pod_selector`),
-    ports: requirePorts(peer.ports, `${path}.ports`)
-  };
-}
-function isIpv4(value) {
-  const octets = value.split(".");
-  return octets.length === 4 && octets.every((octet) => /^\d{1,3}$/u.test(octet) && Number(octet) <= 255);
-}
-function parsePolicyContract(contractJson) {
-  let parsed;
-  try {
-    parsed = JSON.parse(contractJson);
-  } catch (error51) {
-    const detail = error51 instanceof Error ? error51.message : "unknown JSON parser error";
-    throw new PolicyContractError(`Contract is not valid JSON: ${detail}`);
-  }
-  const root = requireRecord(parsed, "contract");
-  if (root.schema_version !== 1) {
-    throw new PolicyContractError("contract.schema_version must be 1.");
-  }
-  const target = requireRecord(root.target, "contract.target");
-  if (target.api_version !== "networking.k8s.io/v1") {
-    throw new PolicyContractError("contract.target.api_version must be networking.k8s.io/v1.");
-  }
-  if (target.kind !== "NetworkPolicy") {
-    throw new PolicyContractError("contract.target.kind must be NetworkPolicy.");
-  }
-  const requiredPaths = requireRecord(root.required_paths, "contract.required_paths");
-  const forbidden = requireRecord(root.forbidden, "contract.forbidden");
-  if (forbidden.unrestricted_ipv4_cidr !== "0.0.0.0/0") {
-    throw new PolicyContractError("contract.forbidden.unrestricted_ipv4_cidr must be 0.0.0.0/0.");
-  }
-  const destinationIpv4 = requireString(
-    forbidden.destination_ipv4,
-    "contract.forbidden.destination_ipv4"
-  );
-  if (!isIpv4(destinationIpv4)) {
-    throw new PolicyContractError("contract.forbidden.destination_ipv4 must be an IPv4 address.");
-  }
-  return {
-    schema_version: 1,
-    target: {
-      api_version: "networking.k8s.io/v1",
-      kind: "NetworkPolicy",
-      name: requireString(target.name, "contract.target.name"),
-      namespace: requireString(target.namespace, "contract.target.namespace"),
-      pod_selector: requireSelector(target.pod_selector, "contract.target.pod_selector")
-    },
-    required_paths: {
-      dns: requirePeer(requiredPaths.dns, "contract.required_paths.dns"),
-      postgresql: requirePeer(requiredPaths.postgresql, "contract.required_paths.postgresql")
-    },
-    forbidden: {
-      unrestricted_ipv4_cidr: "0.0.0.0/0",
-      destination_host: requireString(
-        forbidden.destination_host,
-        "contract.forbidden.destination_host"
-      ),
-      destination_ipv4: destinationIpv4
-    }
-  };
-}
-
 // packages/policy-verifier/src/pack.ts
-var import_node_crypto = require("node:crypto");
-var import_promises = require("node:fs/promises");
-var import_node_path = require("node:path");
 var REQUIRED_VERIFIER_PACK_FILES = [
   "SKILL.md",
   "verifier.bundle.cjs",
@@ -22182,7 +22075,7 @@ var verifierPackScopeSchema = external_exports.object({
 }).strict();
 var verifierPackManifestSchema = external_exports.object({
   schema_version: external_exports.literal(1),
-  pack_id: external_exports.literal(VERIFIER_PACK_IDENTITY.pack_id),
+  pack_id: external_exports.literal(VERIFIER_PACK_METADATA.pack_id),
   pack_version: external_exports.string().regex(/^\d+\.\d+\.\d+$/u),
   source_revision: external_exports.string().min(1),
   supported_guardian_scope: verifierPackScopeSchema,
@@ -22194,15 +22087,13 @@ var verifierPackManifestSchema = external_exports.object({
   ).length(REQUIRED_VERIFIER_PACK_FILES.length)
 }).strict();
 var verifierPackIdentitySchema = external_exports.object({
-  pack_id: external_exports.literal(VERIFIER_PACK_IDENTITY.pack_id),
+  pack_id: external_exports.literal(VERIFIER_PACK_METADATA.pack_id),
   pack_version: external_exports.string().regex(/^\d+\.\d+\.\d+$/u),
   source_revision: external_exports.string().min(1),
   manifest_sha256: sha256Schema
 }).strict();
 var PINNED_VERIFIER_PACK_METADATA = {
-  pack_id: VERIFIER_PACK_IDENTITY.pack_id,
-  pack_version: VERIFIER_PACK_IDENTITY.pack_version,
-  source_revision: VERIFIER_PACK_IDENTITY.source_revision,
+  ...VERIFIER_PACK_METADATA,
   supported_guardian_scope: VERIFIER_PACK_SCOPE
 };
 var VerifierPackValidationError = class extends Error {
@@ -22704,17 +22595,17 @@ function buildEligibleProposal(input) {
   const core = {
     schema_version: 1,
     target: {
-      repository: DEMO_REPOSITORY,
+      repository: VERIFIER_PACK_SCOPE.repository,
       base_branch: "main",
       remediation_branch: DETERMINISTIC_REMEDIATION_BRANCH,
-      file: TARGET_NETWORK_POLICY_FILE,
-      suspect_commit_sha: SUSPECT_COMMIT_SHA
+      file: VERIFIER_PACK_SCOPE.target_file,
+      suspect_commit_sha: VERIFIER_PACK_SCOPE.suspect_commit_sha
     },
     canonical_candidate_yaml: canonicalCandidateYaml,
     canonical_diff: canonicalUnifiedDiff(
       canonicalSuspectYaml,
       canonicalCandidateYaml,
-      TARGET_NETWORK_POLICY_FILE
+      VERIFIER_PACK_SCOPE.target_file
     ),
     supporting_evidence_ids: SUPPORTING_EVIDENCE_IDS,
     four_state_verifier_result: {
