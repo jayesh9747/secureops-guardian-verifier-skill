@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
+import { assertProductSpecMatches } from './product-spec.mjs';
 import { verifierSkillSpec } from './spec.mjs';
 
 const productRootArgument = process.argv[2];
@@ -15,6 +17,13 @@ const skillRoot = resolve(repositoryRoot, 'guardian-network-egress-v1');
 const productRoot = resolve(productRootArgument);
 
 execFileSync('pnpm', ['build'], { cwd: productRoot, stdio: 'inherit' });
+const compiledProductSpec = await import(
+  `${pathToFileURL(resolve(productRoot, 'packages/shared/dist/verifier-pack-metadata.js')).href}?packaging=${Date.now()}`
+);
+assertProductSpecMatches(
+  compiledProductSpec.VERIFIER_PACK_METADATA,
+  compiledProductSpec.VERIFIER_PACK_SCOPE,
+);
 execFileSync('pnpm', ['bundle:verifier'], { cwd: productRoot, stdio: 'inherit' });
 
 await mkdir(resolve(skillRoot, 'fixtures'), { recursive: true });
