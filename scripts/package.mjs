@@ -14,6 +14,7 @@ const repositoryRoot = resolve(import.meta.dirname, '..');
 const skillRoot = resolve(repositoryRoot, 'guardian-network-egress-v1');
 const productRoot = resolve(productRootArgument);
 
+execFileSync('pnpm', ['build'], { cwd: productRoot, stdio: 'inherit' });
 execFileSync('pnpm', ['bundle:verifier'], { cwd: productRoot, stdio: 'inherit' });
 
 await mkdir(resolve(skillRoot, 'fixtures'), { recursive: true });

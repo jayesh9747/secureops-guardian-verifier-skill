@@ -7327,8 +7327,8 @@ var VERIFIER_SKILL_NAME = "guardian-network-egress-v1";
 var VERIFIER_PACK_ROOT = `/opt/tf/skills/${VERIFIER_SKILL_NAME}`;
 var VERIFIER_PACK_METADATA = {
   pack_id: "k8s-network-egress-v1",
-  pack_version: "1.0.2",
-  source_revision: "guardian-network-egress-v1.0.2"
+  pack_version: "1.0.4",
+  source_revision: "guardian-network-egress-v1.0.4"
 };
 var VERIFIER_PACK_SCOPE = {
   repository: "jayesh9747/guardian-demo-checkout",
