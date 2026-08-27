@@ -7322,10 +7322,6 @@ var require_dist = __commonJS({
   }
 });
 
-// packages/policy-verifier/src/cli.ts
-var import_promises2 = require("node:fs/promises");
-var import_node_path2 = require("node:path");
-
 // packages/shared/dist/verifier-pack-metadata.js
 var VERIFIER_SKILL_NAME = "guardian-network-egress-v1";
 var VERIFIER_PACK_ROOT = `/opt/tf/skills/${VERIFIER_SKILL_NAME}`;
@@ -7343,6 +7339,10 @@ var VERIFIER_PACK_SCOPE = {
   kind: "NetworkPolicy",
   verifier_subset: VERIFIER_SKILL_NAME
 };
+
+// packages/policy-verifier/src/cli-runner.ts
+var import_promises2 = require("node:fs/promises");
+var import_node_path2 = require("node:path");
 
 // packages/policy-verifier/src/canonical.ts
 var import_yaml = __toESM(require_dist(), 1);
@@ -22671,10 +22671,10 @@ function evaluateCandidateAttempt(candidateYaml, contract, attempt) {
   };
 }
 
-// packages/policy-verifier/src/cli.ts
+// packages/policy-verifier/src/cli-runner.ts
 var CliArgumentError = class extends Error {
 };
-function parseArguments(argumentsList) {
+function parseArguments(argumentsList, requiredPackRoot) {
   const values = /* @__PURE__ */ new Map();
   for (let index = 0; index < argumentsList.length; index += 2) {
     const flag = argumentsList[index];
@@ -22701,8 +22701,8 @@ function parseArguments(argumentsList) {
   if (packRoot === void 0 || expectedManifestSha256 === void 0) {
     throw new CliArgumentError("--pack-root and --expected-manifest-sha256 are required.");
   }
-  if (packRoot !== VERIFIER_PACK_ROOT) {
-    throw new CliArgumentError(`--pack-root must be exactly ${VERIFIER_PACK_ROOT}.`);
+  if (packRoot !== requiredPackRoot) {
+    throw new CliArgumentError(`--pack-root must be exactly ${requiredPackRoot}.`);
   }
   if (!/^[0-9a-f]{64}$/u.test(expectedManifestSha256)) {
     throw new CliArgumentError("--expected-manifest-sha256 must be 64 lowercase hex characters.");
@@ -22738,14 +22738,11 @@ async function readRequired(path, code) {
     throw new CliArgumentError(`${code}: unable to read the explicit path.`, { cause: error51 });
   }
 }
-function emit(value) {
-  process.stdout.write(`${JSON.stringify(value, null, 2)}
-`);
-}
-async function run() {
+async function runVerifierCli(options) {
+  const { argumentsList, requiredPackRoot, emit } = options;
   let cli;
   try {
-    cli = parseArguments(process.argv.slice(2));
+    cli = parseArguments(argumentsList, requiredPackRoot);
   } catch (error51) {
     emit({
       schema_version: 1,
@@ -22837,6 +22834,13 @@ async function run() {
     return 2;
   }
 }
-void run().then((exitCode) => {
+
+// packages/policy-verifier/src/cli.ts
+void runVerifierCli({
+  argumentsList: process.argv.slice(2),
+  requiredPackRoot: VERIFIER_PACK_ROOT,
+  emit: (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}
+`)
+}).then((exitCode) => {
   process.exitCode = exitCode;
 });
